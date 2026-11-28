@@ -4,7 +4,8 @@
 # stdin/stdout rather than exposed on a port:
 #
 #   docker build -t insta-mcp .
-#   docker run --rm -i -v ~/.config/insta-cli:/root/.config/insta-cli:ro insta-mcp
+#   podman run --rm -i --userns=keep-id -e INSTA_CLI_CONFIG=/cfg \
+#     -v ~/.config/insta-cli:/cfg:ro insta-mcp
 #
 # Clients can run it too:
 #   "command": "docker",
@@ -32,8 +33,10 @@ ENV INSTA_MCP_DL=/data/dl \
     INSTA_MCP_CACHE=/data/cache
 RUN mkdir -p /data/dl /data/store /data/cache
 
-# Drop privileges. The session file must be readable by this uid — with a 0600
-# 1000:1000 file, run with --user 1000:1000 instead of relying on this default.
+# Drop privileges. Rootless podman maps your uid to container root, so a 0600
+# session mounted into the container is owned by root and unreadable here.
+# Run with --userns=keep-id (podman) or --user "$(id -u):$(id -g)" (rootful
+# docker) and mount the session at /cfg with INSTA_CLI_CONFIG=/cfg. See README.
 RUN useradd --create-home --uid 10001 mcp \
     && chown -R mcp:mcp /data
 USER mcp

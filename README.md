@@ -159,31 +159,45 @@ and it writes to the same session file the server reads.
 **Using an agent to set this up?** Point it at [`AGENTS.md`](AGENTS.md) — same
 steps written for an agent, plus the safety rules it must follow.
 
-### Docker
+### Docker / Podman
 
-The container is stdio-only (no port). Log in on the host first, then mount the
+The image is stdio-only (no port). Log in on the host first, then mount the
 session read-only:
 
 ```bash
-docker build -t insta-mcp .
-docker run --rm -i -v ~/.config/insta-cli:/root/.config/insta-cli:ro insta-mcp
+podman build -t insta-mcp .          # or: docker build -t insta-mcp .
+podman run --rm -i --userns=keep-id \
+  -e INSTA_CLI_CONFIG=/cfg \
+  -v ~/.config/insta-cli:/cfg:ro insta-mcp
 ```
+
+**Rootless podman: `--userns=keep-id` is required.** Your session file is `0600`
+and owned by your uid, and rootless podman maps that to *container root*, so
+without it the server (running as uid 10001) cannot read the session and every
+tool reports "no saved session". `--userns=keep-id` maps the container user onto
+your host uid, so the `0600` file is readable without loosening it. Mount at
+`/cfg` and point `INSTA_CLI_CONFIG` there — mounting under `/root` fails because
+`/root` is `0700`.
+
+Rootful Docker instead? Pass your uid: `docker run --rm -i --user "$(id -u):$(id -g)" -e INSTA_CLI_CONFIG=/cfg -v ~/.config/insta-cli:/cfg:ro insta-mcp`.
 
 ```json
 {
   "mcpServers": {
     "insta": {
-      "command": "docker",
-      "args": ["run", "--rm", "-i",
-               "-v", "/home/you/.config/insta-cli:/root/.config/insta-cli:ro",
+      "command": "podman",
+      "args": ["run", "--rm", "-i", "--userns=keep-id",
+               "-e", "INSTA_CLI_CONFIG=/cfg",
+               "-v", "/home/you/.config/insta-cli:/cfg:ro",
                "insta-mcp"]
     }
   }
 }
 ```
 
-If your session file is `0600` and owned by uid 1000, add `--user 1000:1000` so
-the container user can read it.
+Verified on the built image: `initialize` + `tools/list` return 31 tools, the
+process runs non-root, and a `whoami` call through the container returned the
+live account from the read-only session mount.
 
 ### Discoverable listings
 
