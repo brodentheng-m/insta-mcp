@@ -29,7 +29,7 @@ jobs:
         run: pytest
       - name: MCP protocol smoke test (stdio, expects 31 tools)
         if: runner.os != 'Windows'
-        run: ./scripts/smoke_stdio.sh "$(command -v insta-mcp)"
+        run: bash scripts/smoke_stdio.sh "$(command -v insta-mcp)" 31
 
   build:
     runs-on: ubuntu-latest
