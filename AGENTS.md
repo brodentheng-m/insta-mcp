@@ -11,8 +11,9 @@ Step 3 needs the human.
 
 ## 0. What you are installing
 
-`insta-mcp` is a **stdio MCP server** exposing 13 Instagram tools (threads, group
-chats, DMs, profiles, posts, followers, media, search) on top of `instagrapi`.
+`insta-mcp` is a **stdio MCP server** exposing 31 Instagram tools: reads (threads,
+group chats, DMs, profiles, posts, followers, stories, hashtags) and writes
+(publish, comment, like, follow, account settings) on top of `instagrapi`.
 It is a Python package published on PyPI. You do not need the source.
 
 Requirements: **Python 3.11+**, a network, and a human with an Instagram account.
@@ -149,40 +150,63 @@ Command `insta-mcp`, args `[]`, transport `stdio`.
 
 Call `whoami` first. If it returns an account, you are wired up.
 
+### Reads — safe, call freely
+
 | Tool | Call it when |
 | --- | --- |
 | `whoami` | first call, or to debug the session |
 | `threads` | the human names a chat rather than an id — start here |
 | `thread_read` | read one DM / GC (`thread` = id, @username, or title) |
-| `thread_send` | send a DM — **see the rules below** |
 | `thread_media` | photos/videos in a chat |
-| `profile` / `user_posts` | a public profile and its recent posts |
-| `media_info` / `media_download` | one post, or a user's recent media |
-| `followers` / `following` / `not_following_back` | follow graph |
-| `search` | by hashtag or username |
+| `profile` / `user_posts` / `media_info` / `media_download` | a public profile, its posts, one post, or its media |
+| `followers` / `following` / `user_followers` / `user_following` / `not_following_back` | follow graph |
+| `stories` / `highlights` | story content |
+| `hashtag` / `location_posts` / `search` | discovery |
+| `home_feed` / `explore` / `liked_posts` / `saved_posts` | the account's own feed state |
+| `account` with `action=overview\|activity` | account stats and recent activity |
 
-Rules that matter:
+### Writes — these change the human's account
 
-1. **Never send a message without explicit approval of the exact text.** Draft
-   it, show it, wait for a yes. `thread_send` is not an autonomous action.
-2. **Reads do not mark messages seen.** Keep it that way; do not look for a
-   "mark as read" path.
-3. **`thread_read(all=true)` is expensive.** It walks the entire thread (~2 s per
-   page) and writes a resumable cache file, returning its path. For a long
-   history, pass `max_pages` and resume, or grep the cache file — do not re-walk
-   the thread for every follow-up question.
-4. **Back off on 429.** Wait 10–30 minutes. Retrying in a loop escalates to an
-   action block on the human's account.
-5. **Do not bulk-follow/unfollow/comment.** This server exposes no such tools on
-   purpose. If the human wants them, say the server doesn't do it rather than
-   scripting instagrapi around it.
-6. **Downloads write to disk** under `~/insta-mcp/dl` unless `outdir` is passed.
+`publish`, `media_delete`, `interact`, `follow`, `follow_requests`,
+`thread_send`, `thread_send_media`, `thread_action`, `account` with
+`action=set_privacy\|edit_profile`.
+
+**Every one of them defaults to `dry_run=True`.** That is not a limitation to work
+around — it is the contract:
+
+1. Call the tool **without** `dry_run=False` first. It returns the resolved
+   target, the files, the caption, and what it would do. Show that to the human.
+2. Only after they approve that exact action, call it again with
+   `dry_run=False`.
+3. Never pass `dry_run=False` on your own initiative, never on a first call, and
+   never to "save a round trip".
+
+Other rules:
+
+- **One target per call.** `follow` takes one username, `interact` one post. If
+  the human asks for 20 follows, tell them the server does not do bulk actions
+  and let them decide one at a time. Do not loop the tool to fake a bulk op.
+- **`media_delete` needs `confirm=True` and `dry_run=False`.** Resolve the post
+  with `media_info` and read its caption back to the human before deleting.
+- **Never send a message without approval of the exact text.**
+- **The write budget is real.** Writes are spaced 6–18 s and capped per session
+  (`INSTA_MCP_WRITE_BUDGET`, default 120). If a call returns "write budget
+  exhausted" or a rate-limit hint, **stop** — do not retry, do not raise the
+  budget yourself.
+- **Reads do not mark messages seen.** Do not look for a way to change that.
+- **`thread_read(all=true)` is expensive** (~2 s per page). Use `max_pages` and
+  the returned cache file for long threads instead of re-walking.
+- **Multiple accounts:** pass `account="alias"` to any tool, or set
+  `INSTA_MCP_ACCOUNT`. Do not assume the default account is the one the human
+  means when several are saved — ask.
 
 ## 6. Configuration (env vars)
 
 | Var | Default | Purpose |
 | --- | --- | --- |
 | `INSTA_CLI_CONFIG` | `~/.config/insta-cli` | session file directory |
+| `INSTA_MCP_ACCOUNT` | `default` | which saved account alias tools use |
+| `INSTA_MCP_WRITE_BUDGET` | `120` | max writes per server session |
 | `INSTA_MCP_STORE` | `~/insta-mcp/store` | cached thread/profile JSON |
 | `INSTA_MCP_DL` | `~/insta-mcp/dl` | download root |
 | `INSTA_MCP_CACHE` | system temp | resumable thread-walk caches |

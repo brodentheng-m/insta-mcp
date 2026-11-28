@@ -1,0 +1,48 @@
+# Smithery manifest — https://smithery.ai/docs
+# Lets clients discover and install the server: `npx -y @smithery/cli install insta-mcp --client claude`
+name: insta-mcp
+displayName: Instagram (insta-mcp)
+description: >-
+  31 Instagram tools for AI agents — group chats and DMs, profiles, posts,
+  followers, stories, hashtags, and publishing. Reads never mark messages as
+  seen; every write defaults to dry-run.
+version: 0.2.0
+license: MIT
+homepage: https://github.com/brodentheng-m/insta-mcp
+repository: https://github.com/brodentheng-m/insta-mcp
+keywords:
+  - instagram
+  - instagrapi
+  - mcp
+  - messaging
+  - social
+startCommand:
+  type: stdio
+  # Installs from the repo so discovery works before/independently of PyPI.
+  command: uvx
+  args:
+    - --from
+    - git+https://github.com/brodentheng-m/insta-mcp.git
+    - insta-mcp
+  configSchema:
+    type: object
+    required: []
+    properties:
+      account:
+        type: string
+        title: Account alias
+        description: >-
+          Which saved account alias the tools use. Log in first on the host with
+          `insta-mcp-login [--account NAME]`.
+        default: default
+      writeBudget:
+        type: integer
+        title: Write budget per session
+        description: >-
+          Maximum state-changing actions (publish, comment, follow, send) per
+          server session. 0 disables the cap.
+        default: 120
+        minimum: 0
+  exampleConfig:
+    account: default
+    writeBudget: 120

@@ -48,7 +48,7 @@ if [ ! -s "$OUT" ]; then
   echo "FAIL: no stdout - server crashed before initialize"
   exit 1
 fi
-if [ "$tools" -lt 13 ]; then
+if [ "$tools" -lt 31 ]; then
   echo "FAIL: expected >= 13 tools, got $tools"
   exit 1
 fi

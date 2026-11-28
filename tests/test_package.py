@@ -60,16 +60,34 @@ def test_helpers_translate_types_without_side_effects():
 
 
 def test_missing_session_is_a_tool_error_not_a_crash(monkeypatch, tmp_path):
-    monkeypatch.setenv("INSTA_CLI_CONFIG", str(tmp_path / "no-such-dir"))
-    helpers = importlib.import_module("insta_mcp.helpers")
+    """No session on disk must surface as a clean tool error naming the fix."""
+    from insta_mcp import accounts
+
+    monkeypatch.setattr(accounts, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(accounts, "SESSION_PATH", tmp_path / "session.json")
     mod = importlib.import_module("insta_mcp.insta_mcp")
-    importlib.reload(helpers)
-    importlib.reload(mod)
     try:
         mod._client()
     except Exception as exc:  # noqa: BLE001 - ToolError
         assert "session" in str(exc).lower()
         assert "insta-mcp-login" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected a ToolError for a missing session")
+
+
+def test_client_routes_to_the_named_account(monkeypatch, tmp_path):
+    """A per-call alias must resolve to that alias's session file, not default."""
+    from insta_mcp import accounts
+
+    monkeypatch.setattr(accounts, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(accounts, "SESSION_PATH", tmp_path / "session.json")
+    mod = importlib.import_module("insta_mcp.insta_mcp")
+    try:
+        mod._client(account="alt")
+    except Exception as exc:  # noqa: BLE001 - ToolError
+        msg = str(exc)
+        assert "session-alt.json" in msg
+        assert "--account alt" in msg
     else:  # pragma: no cover
         raise AssertionError("expected a ToolError for a missing session")
 

@@ -5,8 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![smoke](https://github.com/brodentheng-m/insta-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/brodentheng-m/insta-mcp/actions/workflows/ci.yml)
 
-An **MCP server for Instagram** — 13 tools for group chats, DMs, profiles, posts,
-followers, media and search, built on
+An **MCP server for Instagram** — 31 tools covering group chats, DMs, publishing,
+profiles, posts, followers, stories, hashtags and account management, built on
 [`instagrapi`](https://github.com/subzeroid/instagrapi).
 
 It is a server, not a script: it runs as a child of your MCP client and the model
@@ -79,8 +79,26 @@ paste never destroys a session that already works. It is saved to
 ```bash
 insta-mcp-login --whoami                  # confirm which account is saved
 insta-mcp-login --file ~/ig_sid           # read the cookie from a file instead
+insta-mcp-login --password                # username + password + 2FA instead
+insta-mcp-login --list                    # aliases with a saved session
 insta-mcp-logout                          # delete the saved session
 ```
+
+**Don't want to open DevTools?** `insta-mcp-login --password` logs in with your
+username and password and prompts for a 2FA code when Instagram asks. Instagram
+may still raise a challenge that needs approving inside the app; the cookie
+method skips challenges entirely, so it stays the reliable route.
+
+**Multiple accounts.** Add `--account NAME` to keep separate sessions:
+
+```bash
+insta-mcp-login --account alt             # -> session-alt.json
+insta-mcp-logout --account alt
+insta-mcp-logout --all
+```
+
+The server uses `default` unless you set `INSTA_MCP_ACCOUNT=alt`, and every tool
+also takes an `account` argument to target one call at another account.
 
 A `sessionid` is a full-account credential that expires after weeks or months.
 When it does, the tools answer "Session is expired or invalid" — run
@@ -141,25 +159,75 @@ and it writes to the same session file the server reads.
 **Using an agent to set this up?** Point it at [`AGENTS.md`](AGENTS.md) — same
 steps written for an agent, plus the safety rules it must follow.
 
+### Docker
+
+The container is stdio-only (no port). Log in on the host first, then mount the
+session read-only:
+
+```bash
+docker build -t insta-mcp .
+docker run --rm -i -v ~/.config/insta-cli:/root/.config/insta-cli:ro insta-mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "insta": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i",
+               "-v", "/home/you/.config/insta-cli:/root/.config/insta-cli:ro",
+               "insta-mcp"]
+    }
+  }
+}
+```
+
+If your session file is `0600` and owned by uid 1000, add `--user 1000:1000` so
+the container user can read it.
+
+### Discoverable listings
+
+`smithery.yaml` is included so the server can be installed from
+[Smithery](https://smithery.ai) once listed. `SECURITY.md` states exactly what
+the process can and cannot touch.
+
 ---
 
 ## Tools
 
+**Reads** (safe; these never mark messages as seen)
+
 | Tool | What it does |
 | --- | --- |
 | `whoami` | Confirm the saved session and show the logged-in account |
-| `profile` | Bio, counts, privacy, verification for a username |
-| `user_posts` | Recent posts/reels: pk, shortcode, url, type, caption, counts |
+| `account` | `action=overview\|activity` — your profile stats, counts, recent activity |
+| `profile` | Bio, counts, privacy, verification for any username |
+| `user_posts` | Recent posts/reels with counts |
 | `media_info` | Full detail for one post/reel/album (url, shortcode, or pk) |
 | `media_download` | Download one item, or a user's recent media |
-| `threads` | Recent DM/group threads, newest first |
-| `thread_read` | Read a DM or group thread (by id, @username, or title) |
-| `thread_send` | Send a DM (needs explicit approval — see safety) |
-| `thread_media` | Enumerate/fetch photos and videos in a thread |
-| `followers` | List a user's followers |
-| `following` | List a user's following |
-| `not_following_back` | One-way follows (compares by pk, not username) |
-| `search` | Search hashtags or usernames |
+| `threads` / `thread_read` / `thread_media` | DM + group-chat listing, reading, media |
+| `home_feed` / `explore` | Your timeline, and the Explore page |
+| `liked_posts` / `saved_posts` | What you've liked / bookmarked |
+| `followers` / `following` | Follow graphs for a username |
+| `user_followers` / `user_following` | Paginated follow graph for any user |
+| `not_following_back` | One-way follows (compares by pk) |
+| `stories` / `highlights` | Active stories and highlight trays |
+| `hashtag` / `location_posts` | Top/recent posts by tag or place |
+| `search` | Hashtags or usernames |
+
+**Writes** (every one is `dry_run=True` by default — see [Safety](#safety))
+
+| Tool | What it does |
+| --- | --- |
+| `publish` | Photo / carousel / reel / video / story, with caption, location, optional `schedule_in_minutes` |
+| `media_delete` | Delete one of your posts (needs `confirm=True`) |
+| `interact` | like / unlike / save / unsave / comment / like a comment — one target per call |
+| `follow` | follow / unfollow / remove_follower / block / unblock — **one** account per call |
+| `follow_requests` | List, approve or decline pending follow requests |
+| `thread_send` | Send a text DM (approval required) |
+| `thread_send_media` | Send a photo/video into a thread |
+| `thread_action` | React to a message, mark seen, mute/unmute, or share a post into a thread |
+| `account` | `action=set_privacy\|edit_profile` |
 
 Behavior worth knowing:
 
@@ -182,6 +250,11 @@ Behavior worth knowing:
 | `INSTA_MCP_STORE` | `~/insta-mcp/store` | Cached thread/profile JSON |
 | `INSTA_MCP_DL` | `~/insta-mcp/dl` | Default download root |
 | `INSTA_MCP_CACHE` | system temp dir | Resumable thread-walk caches |
+| `INSTA_MCP_ACCOUNT` | `default` | Which saved account alias the tools use |
+| `INSTA_MCP_WRITE_BUDGET` | `120` | Max write actions per server session (0 = unlimited) |
+| `INSTA_MCP_WRITE_BUDGET_WINDOW` | `3600` | Rolling window in seconds for that budget |
+| `INSTA_MCP_MIN_WRITE_GAP` | `6` | Minimum seconds between write actions |
+| `INSTA_MCP_MAX_WRITE_GAP` | `18` | Jitter ceiling for the gap |
 
 ---
 
@@ -211,7 +284,26 @@ than the one `insta-mcp` installed into. Reinstall with
 
 ---
 
-## Safety notes
+## Safety
+
+Three things are true of every write tool, and they are the reason this server
+does not behave like the bulk-automation ones:
+
+1. **`dry_run=True` is the default.** Call `publish`, `interact`, `follow`, etc.
+   and you get back exactly what it *would* do — validated file paths, resolved
+   target, planned caption. Nothing is sent until a caller passes
+   `dry_run=False`. An agent that hasn't been told to post cannot post.
+2. **One target, one action.** `follow` takes a single username; `interact` takes
+   a single post. There is no list-shaped surface to loop over, because bulk
+   follow/like is the fastest route to an action block on your account.
+3. **Paced and budgeted.** Writes are spaced 6–18 s apart with jitter, and a
+   single server session may perform at most 120 of them
+   (`INSTA_MCP_WRITE_BUDGET`). A rate-limit response from Instagram doubles the
+   gap up to 10 minutes and tells the caller to stop rather than retry.
+
+Reads never mark anything as seen, `media_delete` also requires `confirm=True`,
+and a `sessionid` still lives in a `0600` file you can delete with
+`insta-mcp-logout`.
 
 - Sending is your decision. `thread_send` should never run without approval of
   the exact text.
@@ -242,7 +334,10 @@ Layout:
 ```
 src/insta_mcp/
   insta_mcp.py   # the server: 13 tools, thread/GC resolution, caches
-  helpers.py     # instagrapi <-> dict translation, session path, downloads
+  helpers.py     # instagrapi <-> dict translation, downloads
+  accounts.py    # per-alias session files (multi-account)
+  limits.py      # write pacing + per-session write budget
+  writes.py      # publish/interact/follow/account tools (all dry-run by default)
   session.py     # insta-mcp-login / insta-mcp-logout (human session setup)
   server.py      # `insta-mcp` console script entry point
 ```

@@ -5,6 +5,6 @@ Session setup for humans:  ``insta_mcp.session``  (``insta-mcp-login`` /
 ``insta-mcp-logout``). There is no CLI in this package by design.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["__version__"]

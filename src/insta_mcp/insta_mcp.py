@@ -80,9 +80,12 @@ server = MCPServer(
 # --------------------------------------------------------------------------
 
 
-def _client(require_login: bool = False):
+def _client(require_login: bool = False, account: str = ""):
     """Session client. Raises ToolError (not sys.exit) so MCP returns the real
-    cause as a tool error instead of a generic 'Error executing tool X'."""
+    cause as a tool error instead of a generic 'Error executing tool X'.
+
+    `account` picks a saved alias; empty means INSTA_MCP_ACCOUNT or 'default'.
+    """
     try:
         from instagrapi import Client
     except ImportError as exc:
@@ -91,13 +94,28 @@ def _client(require_login: bool = False):
             "(or pip install insta-mcp)"
         ) from exc
 
+    from . import accounts
+
+    alias = account or os.environ.get("INSTA_MCP_ACCOUNT", "") or accounts.DEFAULT_ALIAS
+    try:
+        path = accounts.session_path(alias)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
     client = Client()
-    path = helpers.session_path()
     if not path.exists():
+        saved = accounts.available_aliases()
         raise ToolError(
-            "No saved Instagram session at %s.\n"
-            "Log in once by running `insta-mcp-login` in a terminal and pasting "
-            "the browser sessionid cookie." % path
+            "No saved Instagram session for account %r at %s.\n"
+            "Saved accounts: %s\n"
+            "Log in once by running `insta-mcp-login%s` in a terminal and "
+            "pasting the browser sessionid cookie."
+            % (
+                alias,
+                path,
+                ", ".join(saved) or "none",
+                "" if alias == accounts.DEFAULT_ALIAS else " --account " + alias,
+            )
         )
     client.load_settings(path)
     if require_login:
@@ -367,8 +385,8 @@ def _walk_raw(client, tid: str, out_path: Path, progress=None,
 
 
 @server.tool(description="Confirm the saved Instagram session works. Returns the logged-in account.")
-def whoami() -> Dict[str, Any]:
-    client = _client(require_login=True)
+def whoami(account: str = "") -> Dict[str, Any]:
+    client = _client(require_login=True, account=account)
     info = client.account_info()
     # instagrapi's Account type carries identity fields only -- no counts.
     return {
@@ -382,15 +400,15 @@ def whoami() -> Dict[str, Any]:
 
 
 @server.tool(description="Show an Instagram profile: bio, counts, privacy, verification.")
-def profile(username: str) -> Dict[str, Any]:
-    client = _client()
+def profile(username: str, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     u = client.user_info_by_username(str(username).lstrip("@"))
     return helpers.user_to_dict(u)
 
 
 @server.tool(description="List a user's recent posts/reels: pk, shortcode, url, type, caption, counts.")
-def user_posts(username: str, amount: int = 12) -> Dict[str, Any]:
-    client = _client()
+def user_posts(username: str, amount: int = 12, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     uname = str(username).lstrip("@")
     uid = client.user_id_from_username(uname)
     medias = client.user_medias(uid, amount=int(amount))
@@ -410,8 +428,8 @@ def user_posts(username: str, amount: int = 12) -> Dict[str, Any]:
         "each slide is resources[i]."
     )
 )
-def media_info(url_or_code: str) -> Dict[str, Any]:
-    client = _client()
+def media_info(url_or_code: str, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     ref = str(url_or_code).strip()
     try:
         pk = helpers.resolve_media_id(client, ref)
@@ -462,8 +480,8 @@ def media_info(url_or_code: str) -> Dict[str, Any]:
     )
 )
 def media_download(url_or_code: str = "", username: str = "", amount: int = 12,
-                   outdir: str = "") -> Dict[str, Any]:
-    client = _client()
+                   outdir: str = "", account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     folder = Path(os.path.expanduser(outdir)) if outdir else DL_DIR / _slug(username or url_or_code)
     folder.mkdir(parents=True, exist_ok=True)
     saved: List[str] = []
@@ -485,8 +503,8 @@ def media_download(url_or_code: str = "", username: str = "", amount: int = 12,
         "participants. Start here when the user names a chat rather than an id."
     )
 )
-def threads(amount: int = 40) -> Dict[str, Any]:
-    client = _client(require_login=True)
+def threads(amount: int = 40, account: str = "") -> Dict[str, Any]:
+    client = _client(require_login=True, account=account)
     try:
         me = client.account_info().username or ""
     except Exception:  # noqa: BLE001
@@ -519,16 +537,16 @@ def threads(amount: int = 40) -> Dict[str, Any]:
     )
 )
 def thread_read(thread: str, amount: int = DEFAULT_READ, all: bool = False,
-                sender: str = "", regex: str = "", max_pages: int = 0) -> Dict[str, Any]:
+                sender: str = "", regex: str = "", max_pages: int = 0, account: str = "") -> Dict[str, Any]:
     try:
-        return _thread_read(thread, amount, all, sender, regex, max_pages)
+        return _thread_read(thread, amount, all, sender, regex, max_pages, account)
     except Exception as exc:  # noqa: BLE001
         raise _tool_error(exc) from exc
 
 
 def _thread_read(thread: str, amount: int, all: bool, sender: str, regex: str,
-                 max_pages: int = 0) -> Dict[str, Any]:
-    client = _client(require_login=True)
+                 max_pages: int = 0, account: str = "") -> Dict[str, Any]:
+    client = _client(require_login=True, account=account)
     resolved = _resolve_thread(client, thread)
     tid = resolved["thread_id"]
 
@@ -613,7 +631,7 @@ def _thread_read(thread: str, amount: int, all: bool, sender: str, regex: str,
         "exact text. Returns the sent item id; verify by re-reading the thread."
     )
 )
-def thread_send(text: str, thread_id: str = "", user: str = "") -> Dict[str, Any]:
+def thread_send(text: str, thread_id: str = "", user: str = "", account: str = "") -> Dict[str, Any]:
     body = (text or "").strip()
     if not body:
         raise ValueError("text is empty")
@@ -621,7 +639,7 @@ def thread_send(text: str, thread_id: str = "", user: str = "") -> Dict[str, Any
         raise ValueError(
             "Message is %d chars; Instagram truncates near 1000. Split into numbered parts." % len(body)
         )
-    client = _client(require_login=True)
+    client = _client(require_login=True, account=account)
     if thread_id:
         sent = client.direct_send(body, thread_ids=[int(thread_id)])
         target = {"thread_id": str(thread_id)}
@@ -648,15 +666,16 @@ def thread_send(text: str, thread_id: str = "", user: str = "") -> Dict[str, Any
         "visual_media.media path shared by raven_media and media items."
     )
 )
-def thread_media(thread: str, sender: str = "", pages: int = 1, fetch: bool = False) -> Dict[str, Any]:
+def thread_media(thread: str, sender: str = "", pages: int = 1, fetch: bool = False, account: str = "") -> Dict[str, Any]:
     try:
-        return _thread_media(thread, sender, pages, fetch)
+        return _thread_media(thread, sender, pages, fetch, account)
     except Exception as exc:  # noqa: BLE001
         raise _tool_error(exc) from exc
 
 
-def _thread_media(thread: str, sender: str, pages: int, fetch: bool) -> Dict[str, Any]:
-    client = _client(require_login=True)
+def _thread_media(thread: str, sender: str, pages: int, fetch: bool,
+                  account: str = "") -> Dict[str, Any]:
+    client = _client(require_login=True, account=account)
     resolved = _resolve_thread(client, thread)
     tid = resolved["thread_id"]
     me_id = str(getattr(client, "user_id", "") or "")
@@ -756,8 +775,8 @@ def _thread_media(thread: str, sender: str, pages: int, fetch: bool) -> Dict[str
 
 
 @server.tool(description="List a user's followers (usernames + pks). Slow for large accounts.")
-def followers(username: str, amount: int = 0) -> Dict[str, Any]:
-    client = _client()
+def followers(username: str, amount: int = 0, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     uname = str(username).lstrip("@")
     uid = client.user_id_from_username(uname)
     users = client.user_followers(uid, amount=int(amount)).values()
@@ -766,8 +785,8 @@ def followers(username: str, amount: int = 0) -> Dict[str, Any]:
 
 
 @server.tool(description="List the accounts a user follows (usernames + pks).")
-def following(username: str, amount: int = 0) -> Dict[str, Any]:
-    client = _client()
+def following(username: str, amount: int = 0, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     uname = str(username).lstrip("@")
     uid = client.user_id_from_username(uname)
     users = client.user_following(uid, amount=int(amount)).values()
@@ -782,8 +801,8 @@ def following(username: str, amount: int = 0) -> Dict[str, Any]:
         "separate, user-confirmed CLI action."
     )
 )
-def not_following_back(username: str) -> Dict[str, Any]:
-    client = _client()
+def not_following_back(username: str, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     uname = str(username).lstrip("@")
     uid = client.user_id_from_username(uname)
     followers_map = client.user_followers(uid, amount=0)
@@ -805,8 +824,8 @@ def not_following_back(username: str) -> Dict[str, Any]:
         "prefix (query='foo')."
     )
 )
-def search(query: str = "", hashtag: str = "", amount: int = 12) -> Dict[str, Any]:
-    client = _client()
+def search(query: str = "", hashtag: str = "", amount: int = 12, account: str = "") -> Dict[str, Any]:
+    client = _client(account=account)
     if hashtag:
         tag = str(hashtag).lstrip("#")
         rows = client.hashtag_medias_top(tag, amount=int(amount))
@@ -830,6 +849,10 @@ def main() -> None:
 
     for name in ("instagrapi", "private_request", "public_request"):
         logging.getLogger(name).setLevel(logging.CRITICAL)
+    # Import for its side effect: registering the write/publish/discovery tools
+    # on the same `server` object. Must happen before the server starts.
+    from . import writes  # noqa: F401
+
     server.run("stdio")
 
 

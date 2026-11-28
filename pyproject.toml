@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "insta-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server for Instagram — threads, DMs, profiles, followers, media, search via instagrapi"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -49,7 +49,7 @@ Changelog = "https://github.com/brodentheng-m/insta-mcp/releases"
 packages = ["src/insta_mcp"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md", "SECURITY.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
