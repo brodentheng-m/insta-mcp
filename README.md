@@ -32,12 +32,32 @@ Then add the server to your MCP client and restart it.
 
 ### 1. Install
 
+From PyPI (once published — this is the one to prefer):
+
 ```bash
 pipx install insta-mcp
 ```
 
-That puts three commands on your `PATH`: `insta-mcp` (the server),
-`insta-mcp-login` and `insta-mcp-logout`.
+Straight from this GitHub repo, with no clone and no PyPI (works right now):
+
+```bash
+uvx --from git+https://github.com/brodentheng-m/insta-mcp.git insta-mcp
+uv tool install --from git+https://github.com/brodentheng-m/insta-mcp.git insta-mcp
+pipx install --force git+https://github.com/brodentheng-m/insta-mcp.git
+```
+
+Or clone and run from source:
+
+```bash
+git clone https://github.com/brodentheng-m/insta-mcp.git
+cd insta-mcp
+python -m venv .venv && source .venv/bin/activate
+pip install .
+```
+
+All routes put three commands on your `PATH`: `insta-mcp` (the server),
+`insta-mcp-login` and `insta-mcp-logout`. If you install from git, point your
+MCP client at the git spec instead of the bare command (see step 3).
 
 ### 2. Log in once
 
@@ -99,6 +119,24 @@ Windows: `%APPDATA%\Claude\`) or `~/.cursor/mcp.json`:
 Fully quit and reopen the app (quit from the tray, not just close the window),
 then ask the model to call `whoami`. If your client can't find the command, use
 the absolute path from `command -v insta-mcp`.
+
+**Installed from git instead of PyPI?** Skip the install step entirely and let
+your client do it — `uvx` fetches the repo on each start:
+
+```json
+{
+  "mcpServers": {
+    "insta": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/brodentheng-m/insta-mcp.git", "insta-mcp"]
+    }
+  }
+}
+```
+
+`insta-mcp-login` still has to run once on its own
+(`uvx --from git+https://github.com/brodentheng-m/insta-mcp.git insta-mcp-login`),
+and it writes to the same session file the server reads.
 
 **Using an agent to set this up?** Point it at [`AGENTS.md`](AGENTS.md) — same
 steps written for an agent, plus the safety rules it must follow.

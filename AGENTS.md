@@ -31,12 +31,27 @@ to `pip install --user insta-mcp`.
 
 ## 2. Install
 
-Pick **one**:
+Pick **one**. PyPI first; the git route works even if the package is not yet
+published (or if you need a version newer than the latest release).
 
 ```bash
 pipx install insta-mcp            # preferred: isolated, adds 3 commands to PATH
 uv tool install insta-mcp         # equivalent
 pip install --user insta-mcp      # fallback, if pipx/uv are unavailable
+```
+
+If `pipx install insta-mcp` fails with "no matching distribution" (package not
+on PyPI yet, or your index differs), install straight from the repo:
+
+```bash
+uv tool install --from git+https://github.com/brodentheng-m/insta-mcp.git insta-mcp
+pipx install --force git+https://github.com/brodentheng-m/insta-mcp.git
+```
+
+Or run it without installing anything, letting `uvx` build an ephemeral env:
+
+```bash
+uvx --from git+https://github.com/brodentheng-m/insta-mcp.git insta-mcp
 ```
 
 Verify the entry points resolve (no network, no session needed):
