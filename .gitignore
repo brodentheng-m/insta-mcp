@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.ruff_cache/
+.pytest_cache/
+
+# Runtime output — scrape data, downloads, queues, cached thread dumps
+scans/
+dl/
+store/
+queue/
+
+# Secrets / local state
+.env
+*.session
+*.session-journal
+session.json
+
+# Build/test artefacts
+.pytest_cache/

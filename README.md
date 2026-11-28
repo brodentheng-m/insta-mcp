@@ -1,0 +1,214 @@
+# insta-mcp
+
+[![PyPI](https://img.shields.io/pypi/v/insta-mcp.svg)](https://pypi.org/project/insta-mcp/)
+[![Python](https://img.shields.io/pypi/pyversions/insta-mcp.svg)](https://pypi.org/project/insta-mcp/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![smoke](https://github.com/brodentheng-m/insta-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/brodentheng-m/insta-mcp/actions/workflows/ci.yml)
+
+An **MCP server for Instagram** — 13 tools for group chats, DMs, profiles, posts,
+followers, media and search, built on
+[`instagrapi`](https://github.com/subzeroid/instagrapi).
+
+It is a server, not a script: it runs as a child of your MCP client and the model
+calls tools on it. There is no CLI to learn.
+
+> Automating Instagram may violate
+> [Instagram's Terms of Service](https://help.instagram.com/581066165581870).
+> Rate limits, challenges and account suspension are real. Use your own account,
+> at your own risk.
+
+---
+
+## For humans: install in three commands
+
+Requires **Python 3.11+** and an Instagram account you own.
+
+```bash
+pipx install insta-mcp      # or: uv tool install insta-mcp   (or: pip install --user insta-mcp)
+insta-mcp-login             # paste your browser sessionid cookie at the hidden prompt
+```
+
+Then add the server to your MCP client and restart it.
+
+### 1. Install
+
+```bash
+pipx install insta-mcp
+```
+
+That puts three commands on your `PATH`: `insta-mcp` (the server),
+`insta-mcp-login` and `insta-mcp-logout`.
+
+### 2. Log in once
+
+```bash
+insta-mcp-login
+```
+
+It asks for your Instagram **`sessionid`** cookie, input hidden:
+
+1. Log into <https://www.instagram.com> in a browser.
+2. DevTools → **Application** → **Cookies** → `instagram.com` → copy
+   **`sessionid`**.
+3. Paste it at the prompt.
+
+The cookie is checked against Instagram *before* anything is written, so a bad
+paste never destroys a session that already works. It is saved to
+`~/.config/insta-cli/session.json` with mode `0600` and reused from then on.
+
+```bash
+insta-mcp-login --whoami                  # confirm which account is saved
+insta-mcp-login --file ~/ig_sid           # read the cookie from a file instead
+insta-mcp-logout                          # delete the saved session
+```
+
+A `sessionid` is a full-account credential that expires after weeks or months.
+When it does, the tools answer "Session is expired or invalid" — run
+`insta-mcp-login` again.
+
+### 3. Add it to your MCP client
+
+**Hermes Agent** — `~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  insta:
+    command: insta-mcp
+    connect_timeout: 30.0
+    enabled: true
+```
+
+**Claude Code**:
+
+```bash
+claude mcp add insta -- insta-mcp
+```
+
+**Claude Desktop / Cursor** — `mcpServers` block in
+`claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`,
+Windows: `%APPDATA%\Claude\`) or `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "insta": { "command": "insta-mcp" }
+  }
+}
+```
+
+Fully quit and reopen the app (quit from the tray, not just close the window),
+then ask the model to call `whoami`. If your client can't find the command, use
+the absolute path from `command -v insta-mcp`.
+
+**Using an agent to set this up?** Point it at [`AGENTS.md`](AGENTS.md) — same
+steps written for an agent, plus the safety rules it must follow.
+
+---
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `whoami` | Confirm the saved session and show the logged-in account |
+| `profile` | Bio, counts, privacy, verification for a username |
+| `user_posts` | Recent posts/reels: pk, shortcode, url, type, caption, counts |
+| `media_info` | Full detail for one post/reel/album (url, shortcode, or pk) |
+| `media_download` | Download one item, or a user's recent media |
+| `threads` | Recent DM/group threads, newest first |
+| `thread_read` | Read a DM or group thread (by id, @username, or title) |
+| `thread_send` | Send a DM (needs explicit approval — see safety) |
+| `thread_media` | Enumerate/fetch photos and videos in a thread |
+| `followers` | List a user's followers |
+| `following` | List a user's following |
+| `not_following_back` | One-way follows (compares by pk, not username) |
+| `search` | Search hashtags or usernames |
+
+Behavior worth knowing:
+
+- **Reads never mark messages as seen** (`visual_message_return_type="unseen"`).
+- **`thread_read(all=true)` walks a whole thread** and writes a resumable cache
+  file, returning its path — grep it rather than re-walking. ~2 s per page, so a
+  17.9k-message thread is ~29 min; bound it with `max_pages` and resume.
+- **Threads resolve by id, username, or title** in one listing call, which avoids
+  the 429 storms per-user lookups cause. Group chats have no participant path,
+  so titles are matched against one thread-list read.
+- **Senders are resolved to usernames**, never bare pks.
+
+---
+
+## Configuration
+
+| Env var | Default | Purpose |
+| --- | --- | --- |
+| `INSTA_CLI_CONFIG` | `~/.config/insta-cli` | Where the session file lives |
+| `INSTA_MCP_STORE` | `~/insta-mcp/store` | Cached thread/profile JSON |
+| `INSTA_MCP_DL` | `~/insta-mcp/dl` | Default download root |
+| `INSTA_MCP_CACHE` | system temp dir | Resumable thread-walk caches |
+
+---
+
+## Troubleshooting
+
+**`No saved Instagram session at ...`** — run `insta-mcp-login`. If it still
+fails, your MCP client may run as a different user than the one who logged in.
+
+**`Session is expired or invalid`** — Instagram invalidated the cookie. Run
+`insta-mcp-login` with a fresh `sessionid`.
+
+**429 / "Please wait a few minutes"** — rate limited. Back off 10–30 minutes;
+retrying in a loop escalates to an action block.
+
+**Client says the server failed with no detail** — start it by hand and read
+stderr:
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' | insta-mcp
+```
+
+**`ImportError: instagrapi`** — the client is running a different interpreter
+than the one `insta-mcp` installed into. Reinstall with
+`pipx install --force insta-mcp` and use an absolute path in your client config.
+
+---
+
+## Safety notes
+
+- Sending is your decision. `thread_send` should never run without approval of
+  the exact text.
+- The server exposes only what `instagrapi` already does; it adds no scraping
+  beyond its normal endpoints. It deliberately has **no** follow/unfollow/comment
+  tools.
+- No credentials are in this repo. The session lives in
+  `~/.config/insta-cli/session.json` (mode `0600`) and is git-ignored, as is all
+  runtime output (`store/`, `dl/`, `scans/`, `queue/`).
+
+---
+
+## Development
+
+```bash
+git clone https://github.com/brodentheng-m/insta-mcp.git
+cd insta-mcp
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+
+pytest                        # import/tool-surface tests, no network
+./scripts/smoke_stdio.sh      # speaks real MCP over stdio, expects 13 tools
+ruff check .
+```
+
+Layout:
+
+```
+src/insta_mcp/
+  insta_mcp.py   # the server: 13 tools, thread/GC resolution, caches
+  helpers.py     # instagrapi <-> dict translation, session path, downloads
+  session.py     # insta-mcp-login / insta-mcp-logout (human session setup)
+  server.py      # `insta-mcp` console script entry point
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
